@@ -59,6 +59,10 @@ export function toMetadata(frontmatter?: PostFrontmatter): Metadata {
     summary: frontmatter?.summary ?? '',
     publishedAt: frontmatter?.publishedAt ?? '',
     author: frontmatter?.author ?? 'Neal367',
+    // Empty strings become undefined so a badge renders on presence, not on
+    // truthiness of a stray whitespace value.
+    type: frontmatter?.type?.trim() || undefined,
+    scope: frontmatter?.scope?.trim() || undefined,
     formattedDate: formatDate(frontmatter?.publishedAt),
   };
 }
@@ -69,19 +73,44 @@ export function toMetadata(frontmatter?: PostFrontmatter): Metadata {
  * An empty `publishedAt` is the draft switch: the post compiles, but never
  * appears in a list, the sitemap, or the feed.
  */
-export function toPostEntries(
-  modules: Record<string, MDXModule>,
-  folder: string,
-): PostEntry[] {
+export function toPostEntries(modules: Record<string, MDXModule>, folder: string): PostEntry[] {
+  // Both affixes are fixed for the whole map, so they are computed once rather
+  // than rebuilt inside the iteration. Slice rather than regex: the folder name
+  // is ours, but a path is not a pattern, and escaping it correctly is work
+  // nobody should have to verify.
   const prefix = `./${folder}/`;
   const suffix = '.mdx';
 
   return Object.entries(modules)
     .map(([path, mod]) => ({
-      slug: path.replace(prefix, '').replace(new RegExp(`${suffix}$`), ''),
+      slug: path.slice(prefix.length, path.endsWith(suffix) ? -suffix.length : undefined),
       metadata: toMetadata(mod.metadata),
     }))
-    .filter((entry) => Boolean(entry.metadata.publishedAt?.trim()));
+    .filter((entry) => Boolean(entry.metadata.publishedAt));
+}
+
+/**
+ * The subset of a post the list renders.
+ *
+ * Derived from `Metadata` rather than restated, so a field added there becomes
+ * available to the list without a second place to remember.
+ */
+export type PostListItem = Pick<
+  Metadata,
+  'title' | 'publishedAt' | 'formattedDate' | 'type' | 'scope'
+> & {
+  slug: string;
+};
+
+function toListItem({ slug, metadata }: PostEntry): PostListItem {
+  return {
+    slug,
+    title: metadata.title,
+    publishedAt: metadata.publishedAt,
+    formattedDate: metadata.formattedDate,
+    type: metadata.type,
+    scope: metadata.scope,
+  };
 }
 
 export function toSummaries(entries: PostEntry[]): PostSummary[] {
@@ -91,21 +120,6 @@ export function toSummaries(entries: PostEntry[]): PostSummary[] {
   );
 }
 
-export type PostListItem = {
-  slug: string;
-  title: string;
-  publishedAt: string;
-  formattedDate: string;
-  readingTime?: number;
-};
-
 export function toListItems(entries: PostEntry[]): PostListItem[] {
-  const items = entries.map(({ slug, metadata }) => ({
-    slug,
-    title: metadata.title,
-    publishedAt: metadata.publishedAt,
-    formattedDate: metadata.formattedDate,
-  }));
-
-  return sortByPublishedAt(items, (item) => item.publishedAt);
+  return sortByPublishedAt(entries.map(toListItem), (item) => item.publishedAt);
 }

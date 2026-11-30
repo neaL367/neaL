@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import Image from 'next/image';
 import { Link } from '@/components/link';
+import { CommitBadge, commitPrefix } from '@/components/commit-badge';
 import { baseUrl } from '@/app/sitemap';
 import type { Metadata as PostMetadata } from '@/types/metadata';
 import type { Metadata } from 'next';
@@ -49,6 +50,11 @@ export function Article({ slug, metadata, content: Content, section, testIdPrefi
         }}
       />
       <div className="mb-10">
+        {metadata.type && (
+          <div className="mb-3">
+            <CommitBadge type={metadata.type} scope={metadata.scope} />
+          </div>
+        )}
         <h1
           className="text-3xl leading-snug font-medium tracking-normal text-zinc-900 dark:text-zinc-100"
           style={
@@ -113,13 +119,17 @@ export function ArticleSkeleton({ label }: { label: string }) {
 /** The Next `Metadata` both collections emit for a post URL. */
 export function articleMetadata(metadata: PostMetadata, section: Section, slug: string): Metadata {
   const canonical = `${baseUrl}/${section}/${slug}`;
+  // The browser tab carries the conventional prefix so a back-button history
+  // distinguishes `fix(weather): ...` from `refactor(arch): ...` at a glance,
+  // while the visible heading stays the plain title.
+  const title = `${commitPrefix(metadata.type, metadata.scope)}${metadata.title}`;
 
   return {
-    title: metadata.title,
+    title,
     description: metadata.summary,
     alternates: { canonical },
     openGraph: {
-      title: metadata.title,
+      title,
       description: metadata.summary,
       type: 'article',
       publishedTime: metadata.publishedAt,
@@ -135,7 +145,7 @@ export function articleMetadata(metadata: PostMetadata, section: Section, slug: 
     },
     twitter: {
       card: 'summary_large_image',
-      title: metadata.title,
+      title,
       description: metadata.summary,
       images: [`${baseUrl}/opengraph-image.jpg`],
     },
