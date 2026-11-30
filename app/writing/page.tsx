@@ -67,6 +67,9 @@ export default function WritingPage() {
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           A collection of my essays and reflections on various topics.
         </p>
+        <p className="mt-3 text-sm text-zinc-500 dark:text-zinc-500">
+          Building something? The <Link href="/devlog">devlog</Link> tracks that separately.
+        </p>
       </div>
 
       <PostCollection />

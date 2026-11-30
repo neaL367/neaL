@@ -1,5 +1,6 @@
 import { baseUrl } from '@/app/sitemap';
 import { getPublishedPosts } from '@/app/writing/utils';
+import { getPublishedDevlogs } from '@/app/devlog/utils';
 
 function escapeXml(s: string) {
   return s
@@ -11,12 +12,22 @@ function escapeXml(s: string) {
 }
 
 export async function GET() {
-  const posts = await getPublishedPosts();
+  const [posts, devlogs] = await Promise.all([getPublishedPosts(), getPublishedDevlogs()]);
 
-  const itemsXml = posts
+  // One feed, newest first, so a reader does not have to subscribe twice.
+  const combined = [
+    ...posts.map((post) => ({ ...post, section: 'writing' })),
+    ...devlogs.map((post) => ({ ...post, section: 'devlog' })),
+  ].sort(
+    (a, b) =>
+      new Date(`${b.metadata.publishedAt}Z`).getTime() -
+      new Date(`${a.metadata.publishedAt}Z`).getTime(),
+  );
+
+  const itemsXml = combined
     .map((post) => {
       const title = escapeXml(post.metadata.title);
-      const link = `${baseUrl}/writing/${post.slug}`;
+      const link = `${baseUrl}/${post.section}/${post.slug}`;
       const description = escapeXml(post.metadata.summary ?? '');
       // Treated as UTC so the feed does not shift by the build machine's
       // timezone offset.
