@@ -2,114 +2,82 @@ export const metadata = {
   title: 'The shadow that missed its object',
   publishedAt: '2026-11-30',
   summary:
-    'Shadows were sliding past buildings instead of landing on them. Fixing it meant understanding what a shadow actually is, and the fix had a cost. Here is the whole thing, from the symptom a player would notice down to the formula.',
+    'Cloud shadows slid past buildings instead of landing on them. The cause was one direction that never changed, and the fix had a cost worth stating.',
   author: 'Neal367',
 };
 
-aincrad is an isometric game. The camera never moves — you look at the world from one fixed corner, forever. The art is anime cel, meaning light comes in five flat steps instead of a smooth gradient, like a cel-shaded anime or a modern Zelda.
+aincrad is an isometric game. The camera never moves, and the art is cel-shaded — light arrives in five flat steps rather than a smooth gradient.
 
-Weather matters in this game. Clouds drift overhead and their shadows move across the ground, and because the camera is fixed, that moving shade is one of the few things that tells you weather is happening at all.
-
-A week ago, those shadows were broken. You would notice it immediately: **the dark patch slid across the ground beside a building instead of over it.**
+Weather matters because clouds cast moving shade, and at a fixed camera that shade is one of the few things that tells you weather is happening. So when it broke, it was obvious: **the dark patch slid across the ground beside a building instead of over it.**
 
 ## What a player would see
 
-Picture a stone pillar standing in an open field with clouds rolling past above.
+A cloud passes. The patch of shade should sweep the field, reach a pillar, and climb its side.
 
-A real cloud passes over the sun, and the patch of shade it casts should sweep across the field, reach the pillar, and climb up its side.
+Instead the shade swept past. The ground darkened and lifted; the pillar never changed brightness. The shadow behaved as if it were on a different layer from the object standing in it.
 
-What actually happened: the shade swept across the field, reached the pillar, and then ***gone past it*** — the ground darkened and lightened again, and the pillar never changed brightness at all. Like the shadow was on a different layer from the object standing in it.
+## What a shadow actually is
 
-That is the bug. Not a crash, not a missing texture. Something that looks almost right until you watch it for five seconds, and then looks deeply wrong.
+A shadow is not a shape lying on the ground. It is a projection — where the light, blocked by something, fails to arrive. Put your hand over a lamp and the shadow lands wherever the light would have gone, not under your hand. Move the lamp and the shadow moves with it.
 
-## Why a shadow works the way it does
-
-To understand the fix, you need one fact: **a shadow is not a shape that sits on the ground. It is a projection.**
-
-Hold your hand over a table under a lamp. The shadow on the table is not under your hand — it is wherever the lamp's light, blocked by your hand, fails to reach. Move the lamp and the shadow slides across the table even if your hand never moves.
-
-The game does the same thing mathematically. For any point on the ground, it asks: *if I follow this point toward the sun, where does the ray hit the cloud layer?* Whatever cloud is there, that is what is shading this point.
-
-That formula is the heart of it:
+So for any point, the game asks: follow this point toward the sun, and see what cloud the ray hits.
 
 ```
 t     = (layerHeight - worldPos.y) / toSunDir.y
 hitXZ = worldPos.xz + toSunDir.xz * t
 ```
 
-Read it in plain terms: start at the point, walk toward the sun until you reach the height of the clouds, and look at what is there. The `t` is how far you walked, and `hitXZ` is the spot in the sky you arrived at.
-
-Notice `toSunDir` — the direction to the sun. That has to be the real direction, because the whole calculation is "where is the lamp".
+`toSunDir` is the part that matters. It has to be the real direction, because the whole calculation is "where is the lamp".
 
 ## What had gone wrong
 
-The game was using a fixed direction. Always pointing at the same spot in the sky, no matter the time of day.
+The game used a fixed direction instead — the same point in the sky at every hour. Correct at exactly one moment of the day, which is probably why it shipped.
 
-That works fine at one specific moment, which is probably why it shipped. But the sun moves, and the clouds do not care that the code stopped looking at it.
+The clouds do not care that the code stopped looking at the sun. Ground and objects were sampling two different parts of the sky, and the pillar got the wrong one. The cloud layer sits 70 m up.
 
-So the ground was getting shadows from one part of the sky while anything standing on the ground would need shadows from another part. Two different answers to the same question, and the pillar got the wrong one.
-
-I measured how wrong, by asking where the code was sampling versus where the sun actually was. The layer sits 70 metres up.
-
-| time of day | where the sun was | where the code looked | how far apart |
+| time | sun was at | code looked at | apart |
 |---|---|---|---|
-| morning | 0° / 42° | fixed spot | **55 metres** |
-| noon | 90° / 58° | fixed spot | **42 metres** |
-| evening | 180° / 44° | fixed spot | **121 metres** |
+| morning | 0° / 42° | fixed | **55 m** |
+| noon | 90° / 58° | fixed | **42 m** |
+| evening | 180° / 44° | fixed | **121 m** |
 
-Read the second column against the third. The code's answer never changes. The sun's answer swings all over the sky. By evening the shadow on an object was coming from a cloud **121 metres away** from the one actually blocking the light — a football pitch's length of sky between the thing casting the shadow and the thing wearing it.
+By evening the shade on an object came from a cloud 121 m from the one blocking the light — a football pitch of sky between the thing casting the shadow and the thing wearing it.
 
 ## Proving it without trusting my eyes
 
-Shadows fade in and out over a day, and everything else is moving too, so "does it look wrong" is a bad test. I wanted a number.
+Shadows fade constantly over a day and everything else moves, so "does it look wrong" is a poor test. I froze the frame, toggled clouds off and on, and counted pixels that changed.
 
-So I froze the frame, toggled the clouds off and on, and counted pixels that changed.
-
-| part of the scene | pixels that changed |
+| part of scene | pixels changed |
 |---|---|
 | ground | **27.4%** |
 | pillars and walls | **0.0%** |
 
-That second row is the whole thing. Not "slightly less" than the ground — *zero*. Twenty-seven percent of the ground reacted to the clouds. Not one pixel of any object did.
-
-A soft gradient would have been a tuning problem. A hard zero meant the objects were never in the calculation at all.
+That second row is the point. Not "less than the ground" — zero. Twenty-seven percent of the ground reacted to the clouds; not one pixel of any object did. A soft gradient would have been tuning. A hard zero meant objects were never in the calculation.
 
 ## The fix
 
-Point everything at the real sun instead of a fixed direction, and keep the height term — the part that makes a shadow climb up a pillar's side instead of just sliding across the ground at it.
+Point everything at the real sun, and keep the height term — the part that makes a shadow climb a pillar's side rather than slide across the ground at it. That climbing was already working; it just had wrong input.
 
-That climbing behaviour is what makes 3D objects feel grounded, and it was already working. It just needed correct input.
-
-But I added a dial, `cloudShadowSunFollow`, from 0 to 1. At 1 the sun drives the shadows, which is real. At 0 you get the old fixed-direction look back exactly, without touching any shader code.
-
-That dial exists mostly so I could prove the change was reversible, and so I could flip between the two and see the difference side by side.
+I added a dial, `cloudShadowSunFollow`, from 0 to 1. At 1 the sun drives it, which is real. At 0 you get the old look back exactly, without touching shader code, so I could flip between the two and compare.
 
 ## What it cost
 
-Here is the honest trade, and it is the interesting part.
+The ground pattern now sweeps as the day passes, because real cloud shadows move.
 
-With the sun driving the shadows, **the shadow patches now sweep across the ground as the day passes.** They move, because real clouds cast shadows that move as the sun crosses the sky.
+Measured at about 3 m/s on my fast debug day. On a real day length it will be too slow to notice — and that sweep is what makes a cloudy afternoon feel like one.
 
-I measured it: about 3 metres per second on my fast debug day cycle. On the real day length it will be too slow to notice — that sweep is what you actually want. It is what makes a cloudy afternoon feel like one.
+But a previous version removed the sun specifically to **stop** that sweeping, because it was annoying while debugging. That is exactly what broke the objects.
 
-But a previous version of this removed the sun from the calculation *specifically to stop that sweeping*, because it was annoying to look at while debugging. And that is exactly what broke the objects.
+That is the lesson, and it is not comfortable: **the fix that stopped the shadows moving is what made them stop landing on things.** Someone's annoying motion is another system's correct behaviour.
 
-So there is a real lesson here, and it is not a comfortable one: **the earlier fix that stopped the shadows moving is what made them stop landing on things.** One person's "annoying motion" is another system's "correct behaviour".
-
-I kept the sweep. A shadow that moves is a shadow being cast by something real. A shadow that holds still while the sun crosses the sky is a decal, and it will not match the world it sits in.
+I kept the sweep. A shadow that moves is cast by something real. A shadow that holds still while the sun crosses the sky is a decal.
 
 ## Where it stands
 
-The build is clean: nine shaders compile with no errors, and the test suite is at 169 tests with one skipped — a GPU comparison test that needs a real graphics card to run, so it does not run on the build machine.
+Nine shaders compile clean; 169 tests, one skipped because it needs a real GPU.
 
-Two tests in the time-of-day system fail, and they were failing before this work. I proved that rather than assuming it: I stashed my changes, went back to the previous commit, and watched the same two fail identically.
+Two time-of-day tests fail, and they failed before this work — proven by stashing my changes and watching the same two fail identically. Both point at one value computed and not arriving where it should. That is next.
 
-They are about the camera's background colour and the sun's angle at noon, and both point at one value being calculated and not arriving where it should. That is next.
+## Why write this down
 
-## Why this is worth writing down
-
-A shadow that misses its object is a small thing. You fix it, you move on.
-
-But the way it was fixed tells you something bigger about building a game. The bug was not a mistake in the maths. The maths was fine. Someone made it *worse* while making it *look better*, and the fix for the look became the bug.
-
-That pattern is going to happen again. Writing the reasoning down is the only way I have of noticing it the second time.
+The maths was never wrong. Someone made it look better and made it worse, and the fix for the look became the bug. That will happen again, and a written record is the only way I will notice it the second time.
