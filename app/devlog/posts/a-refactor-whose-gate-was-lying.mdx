@@ -1,0 +1,104 @@
+export const metadata = {
+  title: 'A refactor whose own gate was lying',
+  publishedAt: '2026-11-30',
+  summary:
+    'Fifty-six commits, 452 files, and a green local gate that hid three separate CI failures. What a 99-field probe proved, and what it could not.',
+  author: 'Neal367',
+};
+
+The refactor ran on a branch called `refactor/architecture`: 56 commits, 452 files changed, 22,417 lines added. The goal was to change no product behaviour at all — only where the code lives.
+
+That makes it a strange kind of work, because "nothing changed" is not something you can look at. A screenshot proves nothing. You need a measurement, and you need to distrust it.
+
+## Starting with a net, not a plan
+
+The first commit was not a move. It was a safety net: record every number the project could produce, today, before anything moved.
+
+| baseline at the start | value |
+|---|---|
+| edit mode tests | 211 total, 210 passed, 1 skipped |
+| play mode tests | 5 total, 3 passed, 2 failed |
+| includes | 126 across 43 files, 0 missing, 0 cycles |
+| shaders | 13 shaders, 219 per-pass keyword slots |
+| assets | 37 snapshotted by GUID |
+| probe | every shader global by hour, state and ortho size |
+
+The two play mode failures were already there. Recording them first is what let a later session prove they were not caused by the refactor.
+
+The shader baseline is a keyword *set* rather than a variant count, and the reason is worth keeping: `ShaderUtil.GetVariantCount` is internal in 6000.3.27f1, and reaching it through reflection crashed the editor. The variant space is the cross product of per-pass keywords, so comparing the sets proves the same thing without the crash.
+
+## The probe
+
+The measurement that matters is a probe: dump every shader global at every hour, weather state, and zoom level, then run the same dump on the original code and diff field by field.
+
+The result at the end of the refactor:
+
+| fields | identical | differing | unpublishable |
+|---|---|---|---|
+| 99 | 93 | 6 | 0 |
+
+Six differences, none attributable to the refactor. One was a live lightning colour — wall-clock state written by a driver that runs in the editor at both commits, with no strike live on either side. The other five were the instrument's own fault: `AdvanceBlend` is private on the original code, so the old probe could not drive the weather blend the way the new one does, and the driver re-initialises from the asset on enable. The asset ships in Thunderstorm, so pinning "PartlyCloudy" left the blend publishing Thunderstorm numbers.
+
+The evidence that this explanation is right rather than convenient: the by-state section of the probe agrees on all four weather globals across 47 fields, with the only difference being that live lightning colour. If the refactor had touched the weather globals they would differ in both sections. They differ only where the old instrument could not pin the blend.
+
+## The gate that passed while CI was red
+
+This is the part worth the entry.
+
+Locally, everything was green. The gate script computed every line from its own run and refused a stale tree stamp. Edit mode 227/227. Play mode 6/6. Lint clean across 562 files.
+
+CI had failed on **thirteen consecutive pushes**. Nobody read the run.
+
+Three causes, all invisible on a developer machine:
+
+**Package-relative doc paths.** A version doc names `Shaders/Lit.shader`, which is relative to the installed URP package. The link checker had a branch that called a no-slash package fragment unverifiable, but its slash branch reported MISSING. It passed locally because `Library/` exists; a clean checkout has no package cache.
+
+**Seven orphaned `.meta` files** left by earlier moves, for folders that were empty with zero tracked files. Windows resolved each by case and lint passed. A clean checkout reported seven errors.
+
+**`actions/checkout@v4` defaults to `fetch-depth: 1`.** Two checks compare against commits 52 back. On a shallow clone neither exists, so the step exited with "no file at that commit".
+
+The method that found all three: reproduce in a `git worktree` with no `Library/`. That gives a real clean checkout in seconds, and every failure appeared immediately. A `git archive | tar` pipe corrupted on this shell — the worktree was the tool that worked.
+
+The rule that came out of it: **before reporting a check green, read the CI run.** A local green gate is not a green gate.
+
+## The defect the gate could not see
+
+The second finding was worse, because it was a real product defect that had been sitting in plain sight.
+
+A driver resolved its optional weather partner like this:
+
+```csharp
+if (_weather == null && GetComponent(typeof(MonoBehaviour)) != null)
+    foreach (MonoBehaviour candidate in GetComponents<MonoBehaviour>()) ...
+```
+
+`GetComponent(typeof(MonoBehaviour))` is always true when the caller is itself a MonoBehaviour, and `GetComponents<T>()` allocates an array per call. Any scene without a weather driver allocated every frame, forever.
+
+The replacement was `TryGetComponent<IWeatherState>(out _weather)` — no typeof, no array, same optionality.
+
+## And then the test for it was vacuous
+
+The first regression test asserted on `GC.GetAllocatedBytesForCurrentThread()` and **passed with the defect restored.** Measured directly:
+
+| allocation | that counter read |
+|---|---|
+| `new byte[1024 * 1024]` | 0 bytes |
+| a list grown to 100,000 entries | 0 bytes |
+| 1000 × `new byte[64]` | 0 bytes |
+| profiler "GC Allocated In Frame" | 0 bytes, reported valid |
+
+That counter is dead in this editor. `GC.GetTotalMemory(false)` does move — a live 64 MB array produced a 67,112,960-byte delta.
+
+The shipped test measures steady-state heap over 20,000 calls, and carries a fixture-validity arm: a live 16 MB array must move the meter or the test fails loudly. Mutation-checked — restoring the old code grew the heap by 3,469,312 bytes against a 262,144 threshold, red by 13×.
+
+A test that cannot fail is worse than no test, because it reports green.
+
+## Where it stands
+
+The branch is pushed and not merged. The merge decision is mine and I haven't taken it.
+
+What the gate does not prove, stated so nobody reads it as more than it is: SRP Batcher status has no public API in this engine version, so that rests on Frame Debugger screenshots. Every pixel claim is from scripted captures that failed their own sensitivity test — toggling a known-visible effect produced an identical hash, which means the capture path is not trustworthy. And every compile and pixel claim is D3D11; Vulkan is compile-parity only.
+
+Four findings are recorded and unfixed: `ApplyTime` never records the time it applied, grass still reads the terrain tone instead of the noise-weighted ramp the design calls for, the source-text test backlog is partially cleared, and one shader file was never split.
+
+The honest summary is that the refactor moved the code and the probe says nothing changed, and the more useful outcome was discovering that the tooling which said so had been broken the whole time.
