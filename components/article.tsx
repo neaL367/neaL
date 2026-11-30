@@ -1,22 +1,34 @@
 import type { CSSProperties } from 'react';
 import Image from 'next/image';
-import { notFound } from 'next/navigation';
 import { Link } from '@/components/link';
-import { getWritingPost } from '@/app/writing/utils';
 import { baseUrl } from '@/app/sitemap';
+import type { Metadata as PostMetadata } from '@/types/metadata';
+import type { Metadata } from 'next';
+import type { MDXContent } from 'mdx/types';
 
-export async function PostArticle({ slug }: { slug: string }) {
-  let post;
-  try {
-    post = await getWritingPost(slug);
-  } catch {
-    notFound();
-  }
+/**
+ * The article body shared by every post collection.
+ *
+ * `/writing` and `/devlog` differ only in their labels, URLs, and test ids, so
+ * the layout lives here once and each route passes what actually differs. The
+ * previous arrangement kept two near-identical files that drifted apart on the
+ * first edit.
+ */
 
-  if (!post || !post.metadata.publishedAt?.trim()) notFound();
+export type Section = 'writing' | 'devlog';
 
-  const { metadata, content: Content, readingInfo } = post;
+export type ArticleProps = {
+  slug: string;
+  metadata: PostMetadata;
+  content: MDXContent;
+  /** Route segment the post lives under, e.g. `writing`. */
+  section: Section;
+  /** `data-testid` prefix used by the article body. */
+  testIdPrefix: string;
+};
 
+export function Article({ slug, metadata, content: Content, section, testIdPrefix }: ArticleProps) {
+  const canonical = `${baseUrl}/${section}/${slug}`;
 
   return (
     <>
@@ -31,8 +43,8 @@ export async function PostArticle({ slug }: { slug: string }) {
             datePublished: metadata.publishedAt,
             dateModified: metadata.publishedAt,
             description: metadata.summary,
-            url: `${baseUrl}/writing/${slug}`,
-            author: { '@type': 'Person', name: metadata.author ?? 'Neal367' },
+            url: canonical,
+            author: { '@type': 'Person', name: metadata.author },
           }),
         }}
       />
@@ -41,7 +53,7 @@ export async function PostArticle({ slug }: { slug: string }) {
           className="text-3xl leading-snug font-medium tracking-normal text-zinc-900 dark:text-zinc-100"
           style={
             {
-              viewTransitionName: `post-title-${slug}`,
+              viewTransitionName: `${section}-post-title-${slug}`,
               width: 'fit-content',
             } as CSSProperties
           }
@@ -49,7 +61,13 @@ export async function PostArticle({ slug }: { slug: string }) {
           {metadata.title}
         </h1>
         <div className="mt-4 flex items-center gap-2.5 text-xs text-zinc-500 dark:text-zinc-400">
-          <Image src="/avatar.png" alt="Neal367" width={20} height={20} className="rounded-full object-cover" />
+          <Image
+            src="/avatar.png"
+            alt={metadata.author}
+            width={20}
+            height={20}
+            className="rounded-full object-cover"
+          />
           <Link
             href="/"
             style={
@@ -65,15 +83,9 @@ export async function PostArticle({ slug }: { slug: string }) {
           </Link>
           <span className="text-zinc-300 dark:text-zinc-700">/</span>
           <span suppressHydrationWarning>{metadata.formattedDate}</span>
-          {readingInfo && (
-            <>
-              <span className="text-zinc-300 dark:text-zinc-700">/</span>
-              <span>{readingInfo.readingTime} min read</span>
-            </>
-          )}
         </div>
       </div>
-      <article data-testid="writing-post-content">
+      <article data-testid={`${testIdPrefix}-post-content`}>
         <div className="typeset typeset-docs max-w-[40em]">
           <Content />
         </div>
@@ -82,9 +94,9 @@ export async function PostArticle({ slug }: { slug: string }) {
   );
 }
 
-export function PostArticleSkeleton() {
+export function ArticleSkeleton({ label }: { label: string }) {
   return (
-    <section className="relative" aria-busy="true" aria-label="Loading article">
+    <section className="relative" aria-busy="true" aria-label={label}>
       <div className="mb-10">
         <div className="h-12 w-3/4 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
         <div className="mt-6 h-6 w-48 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
@@ -96,4 +108,36 @@ export function PostArticleSkeleton() {
       </div>
     </section>
   );
+}
+
+/** The Next `Metadata` both collections emit for a post URL. */
+export function articleMetadata(metadata: PostMetadata, section: Section, slug: string): Metadata {
+  const canonical = `${baseUrl}/${section}/${slug}`;
+
+  return {
+    title: metadata.title,
+    description: metadata.summary,
+    alternates: { canonical },
+    openGraph: {
+      title: metadata.title,
+      description: metadata.summary,
+      type: 'article',
+      publishedTime: metadata.publishedAt,
+      url: canonical,
+      images: [
+        {
+          url: `${baseUrl}/opengraph-image.jpg`,
+          width: 1200,
+          height: 630,
+          alt: metadata.title,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: metadata.title,
+      description: metadata.summary,
+      images: [`${baseUrl}/opengraph-image.jpg`],
+    },
+  };
 }

@@ -1,17 +1,17 @@
 import { Suspense } from 'react';
 import type { CSSProperties } from 'react';
 import { Link } from '@/components/link';
-import { getPublishedDevlogs, getDevlogBySlug } from '@/app/devlog/utils';
-import { baseUrl } from '@/app/sitemap';
+import { Article, ArticleSkeleton, articleMetadata } from '@/components/article';
+import { getDevlogBySlug, getDevlogContent, getPublishedDevlogs } from '@/app/devlog/utils';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { DevlogArticle, DevlogArticleSkeleton } from './devlog-article';
+
+const SECTION = 'devlog' as const;
+const BACK_LABEL = 'Devlog';
 
 export async function generateStaticParams() {
   const posts = await getPublishedDevlogs();
-  return posts
-    .filter((p) => p.metadata.publishedAt?.trim())
-    .map((post) => ({ slug: post.slug }));
+  return posts.filter((p) => p.metadata.publishedAt?.trim()).map((post) => ({ slug: post.slug }));
 }
 
 export async function generateMetadata(props: PageProps<'/devlog/[slug]'>): Promise<Metadata> {
@@ -21,35 +21,28 @@ export async function generateMetadata(props: PageProps<'/devlog/[slug]'>): Prom
   const post = await getDevlogBySlug(slug);
   if (!post || !post.metadata.publishedAt?.trim()) notFound();
 
-  const { title, publishedAt: publishedTime, summary: description } = post.metadata;
-  const canonical = `${baseUrl}/devlog/${slug}`;
+  return articleMetadata(post.metadata, SECTION, slug);
+}
 
-  return {
-    title,
-    description,
-    alternates: { canonical },
-    openGraph: {
-      title,
-      description,
-      type: 'article',
-      publishedTime,
-      url: canonical,
-      images: [
-        {
-          url: `${baseUrl}/opengraph-image.jpg`,
-          width: 1200,
-          height: 630,
-          alt: title,
-        },
-      ],
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description,
-      images: [`${baseUrl}/opengraph-image.jpg`],
-    },
-  };
+async function DevlogEntry({ slug }: { slug: string }) {
+  let post;
+  try {
+    post = await getDevlogContent(slug);
+  } catch {
+    notFound();
+  }
+
+  if (!post || !post.metadata.publishedAt?.trim()) notFound();
+
+  return (
+    <Article
+      slug={post.slug}
+      metadata={post.metadata}
+      content={post.content}
+      section={SECTION}
+      testIdPrefix={SECTION}
+    />
+  );
 }
 
 export default function Page({ params }: PageProps<'/devlog/[slug]'>) {
@@ -68,12 +61,12 @@ export default function Page({ params }: PageProps<'/devlog/[slug]'>) {
           }
           className="text-xs font-medium uppercase tracking-wider text-zinc-400 hover:text-zinc-900 dark:text-zinc-500 dark:hover:text-zinc-100 transition-colors"
         >
-          Devlog
+          {BACK_LABEL}
         </Link>
       </div>
-      <Suspense fallback={<DevlogArticleSkeleton />}>
+      <Suspense fallback={<ArticleSkeleton label="Loading devlog entry" />}>
         {params.then(({ slug }) => (
-          <DevlogArticle slug={slug} />
+          <DevlogEntry slug={slug} />
         ))}
       </Suspense>
     </section>

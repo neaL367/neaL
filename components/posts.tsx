@@ -48,22 +48,35 @@ export function PostList({
   return <div className={className}>{children}</div>;
 }
 
+/** The route segments that own a list of posts. */
+export type PostSection = 'writing' | 'devlog';
+
+/**
+ * Build a post URL as a template literal type.
+ *
+ * `typedRoutes` validates hrefs against generated per-route types, and a plain
+ * interpolated string widens to `string` and fails that check. Writing the
+ * result as a template literal type keeps it assignable without a cast.
+ */
+function postHref(section: PostSection, slug: string) {
+  return `/${section}/${slug}` as `/${PostSection}/${string}`;
+}
+
 export function PostItem({
   post,
   children,
+  section = 'writing',
   className = 'w-full flex items-baseline justify-between py-1 group',
 }: {
   post: PostDisplayData;
   children: React.ReactNode;
+  /** Route segment the post lives under, so the link targets the right list. */
+  section?: PostSection;
   className?: string;
 }) {
   return (
     <PostContext.Provider value={post}>
-      <Link
-        href={`/writing/${post.slug}`}
-        data-testid="writing-post-link"
-        className="post-link block w-full"
-      >
+      <Link href={postHref(section, post.slug)} data-testid="post-link" className="post-link block w-full">
         <div className={className}>{children}</div>
       </Link>
     </PostContext.Provider>

@@ -1,11 +1,13 @@
 import { Suspense } from 'react';
 import type { CSSProperties } from 'react';
 import { Link } from '@/components/link';
-import { getWritingPostSummaries, getPostMetadata } from '@/app/writing/utils';
-import { baseUrl } from '@/app/sitemap';
+import { Article, ArticleSkeleton, articleMetadata } from '@/components/article';
+import { getPostMetadata, getWritingPost, getWritingPostSummaries } from '@/app/writing/utils';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { PostArticle, PostArticleSkeleton } from './post-article';
+
+const SECTION = 'writing' as const;
+const BACK_LABEL = 'Writing';
 
 export async function generateStaticParams() {
   const posts = await getWritingPostSummaries();
@@ -17,39 +19,30 @@ export async function generateMetadata(props: PageProps<'/writing/[slug]'>): Pro
   if (!slug) notFound();
 
   const post = await getPostMetadata(slug);
+  if (!post || !post.metadata.publishedAt?.trim()) notFound();
+
+  return articleMetadata(post.metadata, SECTION, slug);
+}
+
+async function WritingArticle({ slug }: { slug: string }) {
+  let post;
+  try {
+    post = await getWritingPost(slug);
+  } catch {
+    notFound();
+  }
 
   if (!post || !post.metadata.publishedAt?.trim()) notFound();
 
-  const { title, publishedAt: publishedTime, summary: description } = post.metadata;
-
-  const canonical = `${baseUrl}/writing/${slug}`;
-
-  return {
-    title,
-    description,
-    alternates: { canonical },
-    openGraph: {
-      title,
-      description,
-      type: 'article',
-      publishedTime,
-      url: canonical,
-      images: [
-        {
-          url: `${baseUrl}/opengraph-image.jpg`,
-          width: 1200,
-          height: 630,
-          alt: title,
-        },
-      ],
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description,
-      images: [`${baseUrl}/opengraph-image.jpg`],
-    },
-  };
+  return (
+    <Article
+      slug={post.slug}
+      metadata={post.metadata}
+      content={post.content}
+      section={SECTION}
+      testIdPrefix={SECTION}
+    />
+  );
 }
 
 export default function Page({ params }: PageProps<'/writing/[slug]'>) {
@@ -68,11 +61,13 @@ export default function Page({ params }: PageProps<'/writing/[slug]'>) {
           }
           className="text-xs font-medium uppercase tracking-wider text-zinc-400 hover:text-zinc-900 dark:text-zinc-500 dark:hover:text-zinc-100 transition-colors"
         >
-          Writing
+          {BACK_LABEL}
         </Link>
       </div>
-      <Suspense fallback={<PostArticleSkeleton />}>
-        {params.then(({ slug }) => <PostArticle slug={slug} />)}
+      <Suspense fallback={<ArticleSkeleton label="Loading article" />}>
+        {params.then(({ slug }) => (
+          <WritingArticle slug={slug} />
+        ))}
       </Suspense>
     </section>
   );
