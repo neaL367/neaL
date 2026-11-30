@@ -24,6 +24,32 @@ function extractText(children: React.ReactNode): string {
   return '';
 }
 
+/**
+ * Drop whitespace-only children from a table part.
+ *
+ * The MDX compiler's GFM table output is pretty-printed, so `<table>` receives
+ * a `"\n"` text node before `<thead>` and again between sections. React refuses
+ * whitespace text inside `<table>`, `<thead>`, `<tbody>`, `<tfoot>` and `<tr>`
+ * and throws a hydration error, so those nodes are removed rather than rendered.
+ *
+ * Recursive, because a cell may contain a nested table with the same problem.
+ * Real content — text with any non-space character, numbers, elements — is kept
+ * exactly as it was.
+ */
+function stripWhitespace(children: React.ReactNode): React.ReactNode {
+  if (typeof children === 'string') {
+    return children.trim() === '' ? null : children;
+  }
+
+  if (Array.isArray(children)) {
+    return children.map((child, index) =>
+      <React.Fragment key={index}>{stripWhitespace(child)}</React.Fragment>,
+    );
+  }
+
+  return children;
+}
+
 // ─── Syntax Highlighting ─────────────────────────────────────────────────────
 
 type Token = { type: string; value: string };
@@ -299,6 +325,21 @@ const components: MDXComponents = {
       {children}
     </blockquote>
   ),
+  // Tables: GFM output carries a "\n" text node between <table> and <thead>,
+  // and between the sections, so React rejects the markup as invalid HTML and
+  // hydration fails. The whitespace is meaningless here — it exists only to
+  // make the generated source readable — so it is stripped at every level that
+  // may not contain text. The wrapper supplies horizontal scrolling, which
+  // tables in a narrow prose column need.
+  table: ({ children }) => (
+    <div className="typeset-scroll">
+      <table>{stripWhitespace(children)}</table>
+    </div>
+  ),
+  thead: ({ children }) => <thead>{stripWhitespace(children)}</thead>,
+  tbody: ({ children }) => <tbody>{stripWhitespace(children)}</tbody>,
+  tfoot: ({ children }) => <tfoot>{stripWhitespace(children)}</tfoot>,
+  tr: ({ children }) => <tr>{stripWhitespace(children)}</tr>,
   code: ({ children }) => (
     <code className="rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono text-sm text-zinc-800 dark:text-zinc-200">
       {children}
