@@ -4,7 +4,7 @@ import { getDevlogListItems } from '@/app/devlog/utils';
 import type { Metadata } from 'next';
 
 const TITLE = 'Devlog';
-const DESCRIPTION = 'A running record of building Aincrad, one entry at a time.';
+const DESCRIPTION = 'A running record of building aincrad, one entry at a time.';
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -41,7 +41,7 @@ export default function DevlogPage() {
       title={TITLE}
       description={
         <>
-          Building <em>Aincrad</em>, an isometric open-world game with a medieval setting. Notes
+          Building <em>aincrad</em>, an isometric open-world game with a medieval setting. Notes
           from the work, in order.
         </>
       }

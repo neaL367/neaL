@@ -13,7 +13,7 @@ import {
 import { queryBySlug, queryPublished } from '@/lib/post-queries';
 
 /**
- * The devlog collection: the running record of building Aincrad.
+ * The devlog collection: the running record of building aincrad.
  *
  * Separate from `/writing` on purpose. `writing` collects essays that stand on
  * their own; a devlog is a series where order is the point, and each entry
