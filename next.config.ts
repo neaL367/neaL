@@ -25,7 +25,11 @@ const nextConfig = {
   partialPrefetching: true,
   typedRoutes: true,
   experimental: {
-    mdxRs: true,
+    // `mdxType: 'gfm'` turns on the Rust compiler's GFM constructs, which is
+    // where table support lives. Without it a pipe table renders as literal
+    // text: `remark-gfm` is a plugin for the JS compiler and has no effect
+    // here, and this compiler does not take JavaScript plugins at all.
+    mdxRs: { mdxType: 'gfm' },
     inlineCss: true,
     serverComponentsHmrCache: true,
     exposeTestingApiInProductionBuild: process.env.EXPOSE_TESTING_API === '1',

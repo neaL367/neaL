@@ -1,0 +1,75 @@
+export const metadata = {
+  title: 'The shadow that missed its object',
+  publishedAt: '2026-11-30',
+  summary:
+    'Cloud shadows were drawn from a fixed direction while the sun moved, so the dark patch crossed the ground beside a pillar instead of over it. The fix cost something, and the cost is the interesting part.',
+  author: 'Neal367',
+};
+
+aincrad is an isometric game with a fixed camera: orthographic, 35.264 degrees pitch, 45 degrees yaw, never moving. The look is anime cel in five hard bands.
+
+Weather is part of that look. Clouds cast moving patches of shade over the ground, and the patches have to read clearly from that one angle or the weather does nothing.
+
+Last week the cloud shadows were broken in a way that took measurement to see.
+
+## What it looked like
+
+The patch of shade slid across the ground *beside* the buildings rather than across them. The ground would darken and lift while the pillars in the middle of it stayed at a constant brightness.
+
+It reads as a rendering bug and it isn't one. The mask was sampling the cloud field in the right place for the ground, and the right place for the ground was the wrong place for anything standing on it.
+
+## The measurement
+
+I toggled the clouds off and on at a single fixed instant and compared pixels. That isolates the mask from everything else moving in the frame.
+
+| what moved | percentage |
+|---|---|
+| ground pixels that changed brightness | 27.4% |
+| pillar and wall pixels that changed | 0.0% |
+
+The ground was reacting to the clouds and the objects were not. Not a subtle gradient, a hard zero.
+
+The reason is in the projection. A cloud shadow is not a texture drifting across the world, it is a shadow cast through a cloud layer by a light, so the offset between a pixel and the part of the sky that shades it depends on the sun.
+
+The mask was building its direction from fixed settings, azimuth 45 and elevation 50, and never read the sun. The sun sweeps the whole sky over the day. With the layer at 70 m, the disagreement between where the mask sampled and where the light actually was:
+
+| time | sun azimuth/elevation | offset the mask used | offset the sun implies | disagreement |
+|---|---|---|---|---|
+| t=0.25 | 0 / 42 | (41.5, 41.5) | (0.0, 77.7) | 55.1 m |
+| t=0.50 | 90 / 58 | (41.5, 41.5) | (43.7, 0.0) | 41.6 m |
+| t=0.75 | 180 / 44 | (41.5, 41.5) | (0.0, -72.5) | 121.3 m |
+
+The second column is the whole bug. It never moves. A shadow drawn from a direction that never moves cannot agree with a sun that does.
+
+At dusk the shade an object showed came from a point in the sky 121 m away from the light.
+
+## The fix
+
+Project from the sun, keeping the height term:
+
+```
+t     = (layerHeight - worldPos.y) / toSunDir.y
+hitXZ = worldPos.xz + toSunDir.xz * t
+```
+
+The height term is what makes an edge climb a pillar instead of sliding up it as a flat line, so it had to survive the rewrite. That part was already right.
+
+The fixed direction stayed as a fallback, mixed in by a new `cloudShadowSunFollow` value between 0 and 1. At 1 a real cloud shadow, at 0 the old look exactly. Which means the change is reversible from the asset without touching the shader.
+
+## What it cost
+
+The ground pattern now sweeps as the sun moves, because a real cloud's shadow does. On the 120 second debug day that is about 3 m per second at dawn and dusk. On a real day length it is nothing.
+
+The sweeper matters because removing it is what caused the bug. A previous session took the sun out of the projection to stop the sweep, and that is exactly what made shadows stop agreeing with the objects they landed on. One fix, one regression, same afternoon's worth of reasoning each way.
+
+I traded a shadow that swept for a shadow that landed, and I'd take that trade every time. A moving shadow is what a cloud does. A shadow that misses the thing it should darken is just wrong.
+
+The dial exists so the old look can be reproduced for comparison, not because the sweep might come back.
+
+## Where it stands
+
+Nine lit shaders compile clean. The edit mode suite is at 169 tests, one of them skipped, a long-standing GPU parity test that needs a real device. The play mode suite has two failures in the time-of-day driver that predate this work, proved pre-existing by stashing the whole change set back to an earlier commit and watching them fail the same way. I have not fixed those yet and the note says not to assume this change caused them.
+
+Next is the pair of driver failures: the camera clear colour reads 0.03 where the test expects 0.55 at noon, and the dawn and noon sun elevations come out equal. Both point at one value being computed and not reaching where it is read, so I will reproduce one in isolation before touching either.
+
+A measurement pointing at a single cause across two symptoms is a much better place to start than either symptom on its own.
