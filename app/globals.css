@@ -491,11 +491,60 @@ pre::-webkit-scrollbar-thumb {
   margin: clamp(4rem, 22vh, 12rem) 0 0;
 }
 
+/* The one sized box. The figure stays full width so it can centre this; sizing
+   the figure instead pinned the cube to the left edge. Both layers are absolute
+   inside it, so the hand-off from SVG to canvas cannot shift the layout. */
+.iso-cube-stage {
+  position: relative;
+  display: block;
+  width: 200px;
+  height: 240px;
+}
+
 /* The canvas paints its own transparent background; `color` is what the
    renderer samples to keep the cube grayscale and theme-aware. */
 .iso-cube-canvas {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 200px;
   height: 240px;
   color: var(--foreground);
+  /* Faded in by the figure's data-ready flag, once a real frame exists. */
+  opacity: 0;
+  transition: opacity 240ms ease-out;
+}
+
+.iso-cube-figure[data-ready='true'] .iso-cube-canvas {
+  opacity: 1;
+}
+
+/* The first-paint cube, drawn as SVG in the server response. It sits underneath
+   the canvas until that has painted, then fades out. */
+.iso-cube-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--foreground);
+  transition: opacity 240ms ease-out;
+}
+
+.iso-cube-figure[data-ready='true'] .iso-cube-placeholder {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.iso-cube-placeholder > svg {
+  display: block;
+  width: 200px;
+  height: 240px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iso-cube-canvas,
+  .iso-cube-placeholder {
+    transition: none;
+  }
 }

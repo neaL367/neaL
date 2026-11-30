@@ -14,6 +14,33 @@
 
 export type Vec3 = [number, number, number];
 
+/** One flat quad of the cube, ready to be drawn. */
+export type ProjectedFace = {
+  /** Screen-space corners, in draw order. */
+  points: [number, number][];
+  /** `rgba(...)` fill for this face. */
+  fill: string;
+};
+
+/** One stroke of the outline, in screen space. */
+export type ProjectedStroke = {
+  from: [number, number];
+  to: [number, number];
+  width: number;
+};
+
+export type Projection = {
+  faces: ProjectedFace[];
+  /** Heavier silhouette edges. */
+  contour: ProjectedStroke[];
+  /** The three interior seams that meet at the near corner. */
+  seams: ProjectedStroke[];
+  /** Opacity the whole outline layer composites at. */
+  outlineAlpha: number;
+  /** Outline ink, before the layer opacity is applied. */
+  outlineInk: string;
+};
+
 /** Half the cube's edge length, in model units. */
 export const HALF_SPAN = 1.6;
 
@@ -226,20 +253,19 @@ export type PaintOptions = {
 };
 
 /**
- * Paint one frame of the cube into `context`.
+ * Work out everything one frame draws, in screen space.
  *
- * The context is expected to already carry the device-pixel-ratio transform, so
- * every coordinate here is in CSS pixels of `width` x `height`.
+ * Kept separate from painting so the same numbers can be either stroked into a
+ * canvas or written into an SVG. The SVG is what lets the page render a cube in
+ * its first HTML response, before any JavaScript has run.
  */
-export function paintIsoCube(context: CanvasRenderingContext2D, options: PaintOptions): void {
-  const { spin, width, height, gray, scale, scratch, icon = false } = options;
+export function projectIsoCube(options: Omit<PaintOptions, 'scratch'>): Projection {
+  const { spin, width, height, gray, scale, icon = false } = options;
 
   const toScreen = (v: Vec3): [number, number] => {
     const [x, y] = v;
     return [width / 2 + x * scale, height / 2 - y * scale];
   };
-
-  context.clearRect(0, 0, width, height);
 
   const projected = VERTICES.map((vertex) => toCamera(vertex, spin));
 
@@ -251,33 +277,20 @@ export function paintIsoCube(context: CanvasRenderingContext2D, options: PaintOp
     .filter((face) => face.normal[2] > 0)
     .sort((a, b) => a.depth - b.depth);
 
-  // --- Faces: fill only, flat. Stroking each face separately would double-draw
-  // the seams between them, which reads as a blurry double line.
-  for (const face of visible) {
+  const faces: ProjectedFace[] = visible.map((face) => {
     const lambert = Math.max(
       0,
       face.normal[0] * LIGHT[0] + face.normal[1] * LIGHT[1] + face.normal[2] * LIGHT[2],
     );
 
-    context.beginPath();
-    face.corners.forEach((corner, index) => {
-      const [screenX, screenY] = toScreen(corner);
-      if (index === 0) context.moveTo(screenX, screenY);
-      else context.lineTo(screenX, screenY);
-    });
-    context.closePath();
-
     // The page composites translucent grey over its own background. The icon
     // paints opaque greys from the fixed tab-strip palette instead.
-    if (icon) {
-      const luma = iconLumaFor(lambert);
-      context.fillStyle = `rgb(${luma}, ${luma}, ${luma})`;
-    } else {
-      const alpha = toneFor(lambert);
-      context.fillStyle = `rgba(${gray}, ${gray}, ${gray}, ${alpha})`;
-    }
-    context.fill();
-  }
+    const fill = icon
+      ? `rgb(${iconLumaFor(lambert)}, ${iconLumaFor(lambert)}, ${iconLumaFor(lambert)})`
+      : `rgba(${gray}, ${gray}, ${gray}, ${toneFor(lambert)})`;
+
+    return { points: face.corners.map(toScreen), fill };
+  });
 
   // --- Outline: work out which edges are contour and which are internal.
   // An edge shared by one visible face is on the silhouette; an edge shared by
@@ -290,13 +303,66 @@ export function paintIsoCube(context: CanvasRenderingContext2D, options: PaintOp
     }
   }
 
-  const silhouette: string[] = [];
-  const seams: string[] = [];
+  const contourKeys: string[] = [];
+  const seamKeys: string[] = [];
   for (const [a, b] of EDGES) {
     const key = edgeKey(a, b);
     const uses = visibleEdgeUse.get(key) ?? 0;
-    if (uses === 1) silhouette.push(key);
-    else if (uses === 2) seams.push(key);
+    if (uses === 1) contourKeys.push(key);
+    else if (uses === 2) seamKeys.push(key);
+  }
+
+  // Line weight is in CSS pixels of the canvas.
+  //
+  // The icon is rastered at 64px and shown at 16-32px, so the weight is
+  // expressed in display pixels and scaled up by the raster factor; choosing
+  // it against the 64px buffer would make it a third of a pixel on screen.
+  const weight = icon
+    ? (ICON_EDGE_DISPLAY_PX * ICON_SIZE) / 16
+    : Math.max(1, Math.min(width, height) / 200);
+
+  const toStrokes = (keys: string[], width: number): ProjectedStroke[] =>
+    keys.map((key) => {
+      const [a, b] = key.split(':').map(Number);
+      return { from: toScreen(projected[a]), to: toScreen(projected[b]), width };
+    });
+
+  return {
+    faces,
+    contour: toStrokes(contourKeys, CONTOUR_WIDTH * weight),
+    seams: toStrokes(seamKeys, SEAM_WIDTH * weight),
+    outlineAlpha: icon ? 1 : OUTLINE_ALPHA,
+    outlineInk: icon
+      ? `rgb(${ICON_EDGE_LUMA}, ${ICON_EDGE_LUMA}, ${ICON_EDGE_LUMA})`
+      : `rgb(${gray}, ${gray}, ${gray})`,
+  };
+}
+
+/**
+ * Paint one frame of the cube into `context`.
+ *
+ * The context is expected to already carry the device-pixel-ratio transform, so
+ * every coordinate here is in CSS pixels of `width` x `height`.
+ */
+export function paintIsoCube(context: CanvasRenderingContext2D, options: PaintOptions): void {
+  const { width, height, scratch } = options;
+
+  context.clearRect(0, 0, width, height);
+
+  const projection = projectIsoCube(options);
+
+  // --- Faces: fill only, flat. Stroking each face separately would double-draw
+  // the seams between them, which reads as a blurry double line.
+  for (const face of projection.faces) {
+    context.beginPath();
+    face.points.forEach(([screenX, screenY], index) => {
+      if (index === 0) context.moveTo(screenX, screenY);
+      else context.lineTo(screenX, screenY);
+    });
+    context.closePath();
+
+    context.fillStyle = face.fill;
+    context.fill();
   }
 
   // --- Outline, built in an isolated buffer ---------------------------------
@@ -317,39 +383,23 @@ export function paintIsoCube(context: CanvasRenderingContext2D, options: PaintOp
   if (scratch) {
     scratch.clearRect(0, 0, width, height);
 
-    const ink = icon
-      ? `rgb(${ICON_EDGE_LUMA}, ${ICON_EDGE_LUMA}, ${ICON_EDGE_LUMA})`
-      : `rgb(${gray}, ${gray}, ${gray})`;
-
-    const stroke = (keys: string[], lineWidth: number) => {
+    const stroke = (strokes: ProjectedStroke[]) => {
       scratch.beginPath();
-      for (const key of keys) {
-        const [a, b] = key.split(':').map(Number);
-        const [ax, ay] = toScreen(projected[a]);
-        const [bx, by] = toScreen(projected[b]);
-        scratch.moveTo(ax, ay);
-        scratch.lineTo(bx, by);
+      for (const { from, to } of strokes) {
+        scratch.moveTo(from[0], from[1]);
+        scratch.lineTo(to[0], to[1]);
       }
-      scratch.lineWidth = lineWidth;
+      scratch.lineWidth = strokes[0]?.width ?? 1;
       scratch.lineCap = 'round';
       scratch.lineJoin = 'round';
-      scratch.strokeStyle = ink;
+      scratch.strokeStyle = projection.outlineInk;
       scratch.stroke();
     };
 
-    // Line weight is in CSS pixels of the canvas.
-    //
-    // The icon is rastered at 64px and shown at 16-32px, so the weight is
-    // expressed in display pixels and scaled up by the raster factor; choosing
-    // it against the 64px buffer would make it a third of a pixel on screen.
-    const weight = icon
-      ? (ICON_EDGE_DISPLAY_PX * ICON_SIZE) / 16
-      : Math.max(1, Math.min(width, height) / 200);
+    stroke(projection.seams);
+    stroke(projection.contour);
 
-    stroke(seams, SEAM_WIDTH * weight);
-    stroke(silhouette, CONTOUR_WIDTH * weight);
-
-    context.globalAlpha = icon ? 1 : OUTLINE_ALPHA;
+    context.globalAlpha = projection.outlineAlpha;
     context.drawImage(
       scratch.canvas,
       0,
@@ -363,4 +413,52 @@ export function paintIsoCube(context: CanvasRenderingContext2D, options: PaintOp
     );
     context.globalAlpha = 1;
   }
+}
+
+/**
+ * The same frame as inline SVG markup.
+ *
+ * The page draws its cube into a canvas from an effect, so the server's HTML
+ * carries an empty canvas and the cube only appears once React has hydrated and
+ * painted — a visible gap on a cold load. This renders the identical geometry as
+ * SVG so the first byte of the response already contains a cube, and the canvas
+ * takes over on the first animation frame without the user seeing a change.
+ *
+ * Every number comes from `projectIsoCube`, so the SVG cannot drift from the
+ * canvas it hands off to.
+ */
+export function isoCubeSvgMarkup(options: Omit<PaintOptions, 'scratch'>): string {
+  const { width, height } = options;
+  const projection = projectIsoCube(options);
+
+  const paths: string[] = projection.faces.map((face) => {
+    const d = face.points
+      .map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`)
+      .join(' ');
+    return `<path d="${d}Z" fill="${face.fill}"/>`;
+  });
+
+  // Matches the canvas path: every stroke is drawn fully opaque into one layer,
+  // and that layer composites once at the outline's own opacity.
+  const strokeGroup = (strokes: ProjectedStroke[]) =>
+    strokes
+      .map(
+        ({ from, to, width: strokeWidth }) =>
+          `<line x1="${from[0].toFixed(2)}" y1="${from[1].toFixed(2)}" x2="${to[0].toFixed(
+            2,
+          )}" y2="${to[1].toFixed(2)}" stroke-width="${strokeWidth.toFixed(2)}"/>`,
+      )
+      .join('');
+
+  const outline = `<g stroke="${projection.outlineInk}" stroke-linecap="round" stroke-linejoin="round" opacity="${projection.outlineAlpha}">${strokeGroup(
+    projection.seams,
+  )}${strokeGroup(projection.contour)}</g>`;
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" ` +
+    `width="${width}" height="${height}" role="presentation" focusable="false" aria-hidden="true">` +
+    paths.join('') +
+    outline +
+    `</svg>`
+  );
 }

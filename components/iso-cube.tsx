@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { HALF_SPAN, paintIsoCube, SPIN_RAD_PER_SEC } from '@/lib/iso-cube';
+import { HALF_SPAN, isoCubeSvgMarkup, paintIsoCube, SPIN_RAD_PER_SEC } from '@/lib/iso-cube';
 
 /**
  * The isometric cube on the page: a canvas painted from the shared renderer in
@@ -10,11 +10,30 @@ import { HALF_SPAN, paintIsoCube, SPIN_RAD_PER_SEC } from '@/lib/iso-cube';
  * This component owns only the browser concerns — sizing the canvas, reading
  * the theme colour, and deciding when to animate. The geometry and shading live
  * in the shared module so the favicon can draw the identical cube.
+ *
+ * The server sends the same frame as inline SVG. Painting inside an effect
+ * means the canvas is empty in the first HTML response, so on a cold load the
+ * cube appeared a moment after the text — a flash of nothing where it belongs.
+ * The SVG is part of the markup, so it is there in the first paint; the canvas
+ * fades over it once it has drawn a frame.
  */
 
 const BOX_WIDTH = 200;
 const BOX_HEIGHT = 240;
 const RESTING_SPIN = Math.PI / 5;
+
+/** The cube's fixed scale: the box's half-width divided by the model's half-span. */
+const SCALE = BOX_WIDTH / 2 / HALF_SPAN;
+
+/**
+ * Grey used for the server-rendered frame.
+ *
+ * The real colour comes from the theme's foreground, which is only readable in
+ * the browser. This is the light-theme value; the effect repaints from the
+ * computed colour on the first frame, before the SVG has been removed, so the
+ * swap is invisible in both themes.
+ */
+const SERVER_GRAY = 24;
 
 /**
  * Upper bound for the page cube. rAF fires at the display's refresh rate —
@@ -39,6 +58,17 @@ function readGray(element: HTMLElement): number {
 
 export function IsoCube() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const figureRef = useRef<HTMLElement>(null);
+
+  // Server-rendered at the resting angle, so the first paint already shows the
+  // cube in the position the canvas will start from.
+  const placeholder = isoCubeSvgMarkup({
+    spin: RESTING_SPIN,
+    width: BOX_WIDTH,
+    height: BOX_HEIGHT,
+    gray: SERVER_GRAY,
+    scale: SCALE,
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -60,10 +90,7 @@ export function IsoCube() {
     const scratchContext = scratchCanvas.getContext('2d');
     if (scratchContext) scratchContext.setTransform(ratio, 0, 0, ratio, 0, 0);
 
-    // The cube's original fixed scale: the box's half-width divided by the
-    // model's half-span. Kept exactly as it was, so the page is unchanged by the
-    // move to a shared renderer.
-    const scale = BOX_WIDTH / 2 / HALF_SPAN;
+    const scale = SCALE;
     let gray = readGray(canvas);
     let spin = RESTING_SPIN;
 
@@ -78,6 +105,16 @@ export function IsoCube() {
       });
     };
 
+    /**
+     * Hand over from the server's SVG to the canvas.
+     *
+     * Runs only once the canvas holds a real frame, so there is never a moment
+     * where both are gone. The class toggle is what the CSS transition watches.
+     */
+    const reveal = () => {
+      figureRef.current?.setAttribute('data-ready', 'true');
+    };
+
     const darkTheme = window.matchMedia('(prefers-color-scheme: dark)');
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -85,6 +122,7 @@ export function IsoCube() {
     // starts — background tab, a phone that never reports an intersection —
     // the canvas still holds a cube instead of staying blank.
     render();
+    reveal();
 
     let frame = 0;
     let startedAt = 0;
@@ -168,8 +206,17 @@ export function IsoCube() {
   }, []);
 
   return (
-    <figure className="iso-cube-figure" aria-hidden="true">
-      <canvas ref={canvasRef} className="iso-cube-canvas" />
+    <figure ref={figureRef} className="iso-cube-figure" data-ready="false" aria-hidden="true">
+      {/* The stage is the only sized box, so the figure can stay full width and
+          centre it. Sizing the figure itself would pin it to the left edge. */}
+      <span className="iso-cube-stage">
+        {/* The server-rendered frame, faded out once the canvas has painted. */}
+        <span
+          className="iso-cube-placeholder"
+          dangerouslySetInnerHTML={{ __html: placeholder }}
+        />
+        <canvas ref={canvasRef} className="iso-cube-canvas" />
+      </span>
     </figure>
   );
 }
