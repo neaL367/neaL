@@ -1,0 +1,57 @@
+export const metadata = {
+  title: 'Devlog 01 — The graphics layer',
+  publishedAt: '2026-11-30',
+  summary:
+    'Shaders, materials, and an environment system whose requirements contradict each other. First entry of the build log for codename Aincrad.',
+  author: 'Neal367',
+};
+
+Aincrad is the codename for the game I'm building: isometric, open world, medieval. Codename because the name is temporary — it will not survive to release.
+
+Right now I'm not building the game. I'm building the thing that decides what the game looks like when there's a game to look at: **shaders, materials, and an environment system** — day/night cycle, clouds, weather, shadows, toon shading, and a restricted palette.
+
+That probably sounds like polish, or like I'm avoiding the hard part. It isn't, and that's what this entry is about.
+
+## Why graphics first
+
+With a fixed isometric camera, the player never sees anything from a new angle. The whole visual read is decided once, in the shading. There's no dramatic lighting moment to save a flat-looking scene, and no camera move to show off geometry. If the read doesn't work in the shader, it doesn't work.
+
+So the look has to be settled early, because everything downstream — how many polygons a building needs, whether a prop needs a texture at all, how far I can draw — depends on it.
+
+## The conflict
+
+Two halves of that list pull in opposite directions, and I haven't resolved it.
+
+**Toon shading and a restricted palette want stability.** A toon ramp quantizes light into a handful of flat bands; a palette says the world may only use these colors. The point of both is that a stone wall reads as a stone wall from every angle, and a distant village reads as one object rather than noise. That only holds if the colors are fixed.
+
+**A day/night cycle wants continuous change.** Light color and intensity shift from hour to hour. Under a real-time sun, every palette color drifts as the light changes — at dusk your carefully chosen stone turns orange, then blue, then greys out entirely.
+
+The palette and the sun are arguing over the same pixels.
+
+The usual escapes:
+
+- **Bake the lighting per time of day.** Get the palette exactly right, four or five times, and blend between the bakes. Cost: no free weather, and every new asset needs re-baking against every time slot.
+- **Let the sun tint but never brighten.** Move the light's hue and leave its intensity alone, so the ramp never re-quantizes. Cheaper, but the night ends up looking like coloured day.
+- **Fix the palette and fake the cycle.** Keep global light constant and change only atmosphere and sky. Stable everywhere, and it stops feeling like a day passing.
+
+I have not committed to one. That's the honest state of the decision.
+
+## Shadows and weather make it worse
+
+Toon shadows aren't absence of light, they're a tint — usually a shifted hue, not black. So a shadow is a palette color too, and it has to be chosen per time of day for the same reasons as everything else.
+
+Weather then multiplies through it. An overcast sky changes ambient everywhere at once. A scene tuned for clear noon has to be re-tuned for rain, which means either a second set of tuning per weather state or a runtime correction that erodes the palette.
+
+The number of states I'm implicitly committing to — 4 times of day × 4 weather conditions — is sixteen versions of a look I haven't fully settled once.
+
+## Where it stands
+
+Nothing has moved in two weeks. Between work and the end of the degree, the graphics work is what got dropped, and I'd rather write that down than let the log quietly imply otherwise.
+
+No screenshot in this entry, because there's nothing worth showing: right now the state is a decision I haven't made, not a thing I've built.
+
+## Next
+
+Pick one of the three approaches above and build a single room with it — one wall, one floor, one prop, one light — then break it with dusk and rain. If the look survives those, it survives the game.
+
+That's a small enough test to actually finish, which after two weeks of nothing is the point.
