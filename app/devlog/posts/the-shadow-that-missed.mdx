@@ -4,82 +4,23 @@ export const metadata = {
   type: 'fix',
   scope: 'weather',
   summary:
-    'Cloud shadows slid past buildings instead of landing on them. The cause was one direction that never changed, and the fix had a cost worth stating.',
+    'Cloud shadows slid past buildings instead of landing on them. The mask built its own direction and never read the sun.',
   author: 'Neal367',
 };
 
-aincrad is an isometric game. The camera never moves, and the art is cel-shaded — light arrives in five flat steps rather than a smooth gradient.
+Cloud shadows slid across the ground *beside* a pillar instead of over it. The ground darkened and lifted while the pillars stayed at a constant brightness.
 
-Weather matters because clouds cast moving shade, and at a fixed camera that shade is one of the few things that tells you weather is happening. So when it broke, it was obvious: **the dark patch slid across the ground beside a building instead of over it.**
+The mask built its own fixed direction — azimuth 45, elevation 50 — and never read the sun. With the layer at 70 m, that put the sample point **55.1 / 41.6 / 121.3 m** from the real one at `t=0.25 / 0.50 / 0.75`. Toggling the clouds at a fixed instant moved **27.4%** of ground pixels and **0.0%** of pillar pixels: not a gradient, a hard zero, which meant the objects were never in the calculation.
 
-## What a player would see
-
-A cloud passes. The patch of shade should sweep the field, reach a pillar, and climb its side.
-
-Instead the shade swept past. The ground darkened and lifted; the pillar never changed brightness. The shadow behaved as if it were on a different layer from the object standing in it.
-
-## What a shadow actually is
-
-A shadow is not a shape lying on the ground. It is a projection — where the light, blocked by something, fails to arrive. Put your hand over a lamp and the shadow lands wherever the light would have gone, not under your hand. Move the lamp and the shadow moves with it.
-
-So for any point, the game asks: follow this point toward the sun, and see what cloud the ray hits.
+The projection is now the sun's, keeping the height term that makes an edge climb a pillar:
 
 ```
 t     = (layerHeight - worldPos.y) / toSunDir.y
 hitXZ = worldPos.xz + toSunDir.xz * t
 ```
 
-`toSunDir` is the part that matters. It has to be the real direction, because the whole calculation is "where is the lamp".
+`cloudShadowSunFollow` (shipped 1) dials back to the old look at 0, so the change is reversible from the asset.
 
-## What had gone wrong
+The cost, stated: the ground pattern now sweeps as the sun moves, about 3 m/s on the 120 s debug day. A previous session removed the sun specifically to stop that sweep, and that is what broke the object interaction.
 
-The game used a fixed direction instead — the same point in the sky at every hour. Correct at exactly one moment of the day, which is probably why it shipped.
-
-The clouds do not care that the code stopped looking at the sun. Ground and objects were sampling two different parts of the sky, and the pillar got the wrong one. The cloud layer sits 70 m up.
-
-| time | sun was at | code looked at | apart |
-|---|---|---|---|
-| morning | 0° / 42° | fixed | **55 m** |
-| noon | 90° / 58° | fixed | **42 m** |
-| evening | 180° / 44° | fixed | **121 m** |
-
-By evening the shade on an object came from a cloud 121 m from the one blocking the light — a football pitch of sky between the thing casting the shadow and the thing wearing it.
-
-## Proving it without trusting my eyes
-
-Shadows fade constantly over a day and everything else moves, so "does it look wrong" is a poor test. I froze the frame, toggled clouds off and on, and counted pixels that changed.
-
-| part of scene | pixels changed |
-|---|---|
-| ground | **27.4%** |
-| pillars and walls | **0.0%** |
-
-That second row is the point. Not "less than the ground" — zero. Twenty-seven percent of the ground reacted to the clouds; not one pixel of any object did. A soft gradient would have been tuning. A hard zero meant objects were never in the calculation.
-
-## The fix
-
-Point everything at the real sun, and keep the height term — the part that makes a shadow climb a pillar's side rather than slide across the ground at it. That climbing was already working; it just had wrong input.
-
-I added a dial, `cloudShadowSunFollow`, from 0 to 1. At 1 the sun drives it, which is real. At 0 you get the old look back exactly, without touching shader code, so I could flip between the two and compare.
-
-## What it cost
-
-The ground pattern now sweeps as the day passes, because real cloud shadows move.
-
-Measured at about 3 m/s on my fast debug day. On a real day length it will be too slow to notice — and that sweep is what makes a cloudy afternoon feel like one.
-
-But a previous version removed the sun specifically to **stop** that sweeping, because it was annoying while debugging. That is exactly what broke the objects.
-
-That is the lesson, and it is not comfortable: **the fix that stopped the shadows moving is what made them stop landing on things.** Someone's annoying motion is another system's correct behaviour.
-
-I kept the sweep. A shadow that moves is cast by something real. A shadow that holds still while the sun crosses the sky is a decal.
-
-## Where it stands
-
-Nine shaders compile clean; 169 tests, one skipped because it needs a real GPU.
-
-Two time-of-day tests fail, and they failed before this work — proven by stashing my changes and watching the same two fail identically. Both point at one value computed and not arriving where it should. That is next.
-
-## Why write this down
-
-The maths was never wrong. Someone made it look better and made it worse, and the fix for the look became the bug. That will happen again, and a written record is the only way I will notice it the second time.
+Nine shaders compile clean; 169 edit-mode tests, one skipped (a GPU parity test that needs a device). Two time-of-day play-mode tests fail — proven pre-existing by stashing the tree back to the parent commit and watching them fail identically. Next is the pair: a clear colour reading 0.03 where 0.55 is expected, and dawn/noon elevations coming out equal.

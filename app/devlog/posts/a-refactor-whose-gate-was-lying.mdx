@@ -4,120 +4,24 @@ export const metadata = {
   type: 'refactor',
   scope: 'arch',
   summary:
-    'Fifty-six commits rearranging the codebase without changing anything a player sees. Proving that was harder than doing it, and the tools meant to prove it were broken the whole time.',
+    '56 commits and 452 files with no behaviour change. The probe proved it; CI had been red for thirteen pushes.',
   author: 'Neal367',
 };
 
-I reorganised the entire codebase of aincrad: 56 commits, 452 files, 22,417 lines moved.
+56 commits, 452 files, 22,417 lines, no product behaviour change. Proving that needed measurement, so the baselines were recorded before anything moved: 211 edit-mode tests, 126 includes across 43 files, 219 keyword slots, 37 assets by GUID.
 
-If you play the game before and after, you should notice nothing. That was the goal.
+The strongest check was a probe — every shader global at every hour, weather state and zoom — run on both trees and diffed. **99 fields, 93 identical, 6 differing, 0 unpublishable.** One difference was live lightning colour, wall-clock state written by an `[ExecuteAlways]` driver on both sides with no strike live. The other five were the instrument: `AdvanceBlend` is private on the old code, so the probe could not pin the blend. The by-state section agreeing on all four weather globals across 47 fields is what makes that a diagnosis rather than an excuse — if the refactor had changed them, they would differ in both sections.
 
-## Why bother
+**CI had failed on thirteen consecutive pushes. Nobody had read the run.** Three causes, none reproducible locally:
 
-Code lives in files, and as a project grows the folders stop making sense. Weather starts touching grass, which touches lightning, and changing one thing ripples into five. Not because the code is wrong, but because it is tangled.
+- a doc path relative to the installed URP package, missing on a clean checkout with no `Library/`;
+- seven orphaned `.meta` files for empty folders, resolved by case on Windows, reported as errors on Linux;
+- `actions/checkout@v4` defaulting to `fetch-depth: 1`, while two checks read commits 52 back.
 
-A **refactor** is rearranging code without changing behaviour — reorganising a workshop so the tools cut exactly the same but every drawer makes sense.
+Reproduced in a `git worktree` with no package cache, which is the reusable part.
 
-That is also why it is hard to prove. When you finish, the workshop looks completely different and produces the identical chair.
+The session's own defect: `ApplyTime` resolved its optional weather partner with `GetComponent(typeof(MonoBehaviour)) != null` — always true on a MonoBehaviour — then `GetComponents<T>()`, which allocates per call. Any scene without a weather driver allocated every frame. Replaced with `TryGetComponent<IWeatherState>(out _weather)`.
 
-## The problem with "nothing changed"
+The first regression test for it **passed with the defect restored**: `GC.GetAllocatedBytesForCurrentThread()` reads 0 in this editor for a 1 MB array, a 100k list, and 1000 allocations alike. The shipped test measures steady-state heap over 20,000 calls with a fixture-validity arm; mutation-checked, the old code grew 3,469,312 bytes against a 262,144 threshold.
 
-You cannot photograph "nothing changed". A screenshot proves the game runs, not that it is identical — the thing you worry about might be a shadow 2% too dark at 6pm in rain.
-
-So the only real test is measurement: record everything before, record it again after, compare.
-
-| recorded before touching anything | amount |
-|---|---|
-| automated tests | 211 |
-| shader includes | 126 across 43 files |
-| shader keywords | 219 slots |
-| game assets | 37, by unique ID |
-
-That last one matters most. Every Unity asset has a **GUID** — a fingerprint. Moving a file changes its path; the fingerprint must not change. If one does, something has been quietly swapped for a different thing.
-
-## The probe
-
-The strongest check was a **probe**: a script that asks the game to report every visual setting, at every time of day, weather state, and zoom level. Ninety-nine values, run on old code and new, then diffed.
-
-**99 fields. 93 identical. 6 different. 0 incomparable.**
-
-Six sounds alarming until you read them. One was the colour of a live lightning bolt — the driver runs in the editor, and both runs caught it mid-frame with no bolt visible. The other five were the tool's own fault: the old code kept the relevant function private, so the probe could not set the same weather state it set on the new code.
-
-How I know that is diagnosis rather than excuse: the probe records values two ways, by hour and by weather state. The by-state section agreed on **all four** weather values across 47 fields. Had the refactor changed weather, it would differ in both sections. It differed only where the tool could not set the state.
-
-## And then the part that matters
-
-The refactor was done, every local check green, the probe agreeing.
-
-**CI had failed on thirteen consecutive pushes. Nobody had looked.**
-
-**Continuous integration** takes your code, puts it on a clean machine that has never seen yours, and runs every check again. It exists to catch what works for you but not for anyone else.
-
-Three reasons it was red, none reproducible on my machine:
-
-**A path that only exists after installing the engine.** A doc referenced a file inside Unity's own packages. That folder exists on my machine because Unity is open; a clean machine has no package cache. My local setup was hiding the bug by working.
-
-**Seven orphaned `.meta` files** from earlier moves, for folders that were empty. Windows is case-insensitive, so they resolved fine for me. A clean Linux checkout saw seven errors.
-
-**A checkout that was too shallow.** Two checks compare against code 52 commits back; CI downloads only the latest commit by default, so those files did not exist.
-
-## How I found it
-
-Setting up a fresh environment by hand is slow. What worked was a **worktree** — a second copy of the repository sharing the same history, with no build cache and no installed packages. Thirty seconds to create, and all three failures reproduced immediately.
-
-The rule: **a green light on your machine means nothing until you have read the actual run.**
-
-## A bug the checks could not see
-
-One part of the code looked for an optional weather system:
-
-```csharp
-if (_weather == null && GetComponent(typeof(MonoBehaviour)) != null)
-    foreach (MonoBehaviour candidate in GetComponents<MonoBehaviour>()) ...
-```
-
-"If I have no weather system yet, and I am a component, search every component for one."
-
-The second condition is always true — the thing asking is itself a component. So it protected nothing.
-
-Worse, `GetComponents<MonoBehaviour>()` builds a fresh array on every call, and this ran every frame, sixty times a second, in any scene without weather. Allocating, discarding, forever.
-
-Invisible on a fast machine. On a phone it is the sort of thing that causes stutter no player could ever diagnose.
-
-## The test that could not fail
-
-I wrote a test so it could not regress. It **passed with the bug still in place.**
-
-| what the test allocated | what it reported |
-|---|---|
-| a 1-megabyte array | 0 bytes |
-| a list grown to 100,000 entries | 0 bytes |
-| 1,000 small arrays | 0 bytes |
-
-That measurement is dead. It reports zero regardless — it would report zero on a computer that was on fire.
-
-A test that cannot fail is worse than no test, because it reports "verified" and means "unchecked".
-
-The replacement measures total memory, allocates a large array first to prove the meter moves, and fails if it does not. Run against the old code it goes red — twelve times over the threshold.
-
-## What a player gets
-
-Nothing visible. The game renders and plays identically.
-
-What changed is underneath: less tangling, so the next feature is cheaper; two obsolete checks now real; a per-frame memory leak gone; and a written record of every number so the next refactor can be measured against this one.
-
-That last part is the payoff. **"Nothing changed" is now a number I can produce**, not a feeling.
-
-## What it does not prove
-
-Being careful here matters.
-
-GPU batching status has no readable value in this engine version, so that rests on screenshots a human must check. Every pixel comparison came from an automated capture I tested by toggling an effect that definitely changes the image — and got an identical result. So those tests prove nothing, and I have said so rather than leaving them looking green.
-
-Two things were found and deliberately not fixed: a timing bug where the day/night system reports a time it never applied, and grass still copying the terrain colour instead of the varied tone the design calls for. That second is a visual decision needing its own work, not a patch at the end.
-
-## The merge is still my call
-
-The branch is pushed, tested, waiting. Merging it is a decision I have not taken, because a refactor this size deserves a pause before it becomes everyone's problem.
-
-That pause is part of the process, not a failure of it.
+Baselines after: 227/227 edit-mode, 7/7 play-mode (zero failures for the first time in this refactor), CI green on run `46094610671`. Not proven: SRP Batcher (no public API in 6000.3.27f1), pixels (every scripted capture failed its own sensitivity test), and any Vulkan frame — compile parity only. Four findings recorded and unfixed, including grass still reading the terrain tone instead of the noise-weighted ramp. Merge is not executed.
