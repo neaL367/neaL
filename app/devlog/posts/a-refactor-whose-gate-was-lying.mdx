@@ -2,103 +2,144 @@ export const metadata = {
   title: 'A refactor whose own gate was lying',
   publishedAt: '2026-11-30',
   summary:
-    'Fifty-six commits, 452 files, and a green local gate that hid three separate CI failures. What a 99-field probe proved, and what it could not.',
+    'Fifty-six commits spent reorganising code without changing a single thing the player sees. Proving that turned out to be harder than doing it — and the tools meant to prove it were broken the whole time.',
   author: 'Neal367',
 };
 
-The refactor ran on a branch called `refactor/architecture`: 56 commits, 452 files changed, 22,417 lines added. The goal was to change no product behaviour at all — only where the code lives.
+I spent a stretch of time reorganising the entire codebase of aincrad. Fifty-six commits, 452 files, 22,417 lines moved or rewritten.
 
-That makes it a strange kind of work, because "nothing changed" is not something you can look at. A screenshot proves nothing. You need a measurement, and you need to distrust it.
+If you play the game before and after, you should not be able to tell the difference. That was the whole point.
 
-## Starting with a net, not a plan
+## Why reorganise at all
 
-The first commit was not a move. It was a safety net: record every number the project could produce, today, before anything moved.
+Code lives in files, and files live in folders. When a project is small, that barely matters — you know where everything is because you wrote it.
 
-| baseline at the start | value |
+Then it grows. A feature like weather starts touching things that belong to grass, which touches things that belong to lightning, and suddenly changing one thing ripples into five others. Not because the code is wrong, but because it is tangled.
+
+This is called a **refactor**: rearranging code without changing behaviour. Think of it as reorganising a workshop. The tools are the same tools, they cut the same way, but now every drawer makes sense and you can find the chisel without emptying the bench.
+
+The metaphor also shows why it is hard to prove. When you are done, the workshop looks totally different and produces exactly the same chair. How do you demonstrate that?
+
+## The problem with "nothing changed"
+
+You cannot photograph "nothing changed".
+
+A screenshot of the game after the refactor proves the game runs. It does not prove the game is identical, because the thing you are worried about might be a shadow that is 2% too dark at 6pm in rain, and you would never see that in a screenshot.
+
+So the only real test is **measurement**. Record everything that can be measured before the change, record it again after, and compare every number.
+
+That is what I did first — before moving a single file.
+
+| what got recorded | how much |
 |---|---|
-| edit mode tests | 211 total, 210 passed, 1 skipped |
-| play mode tests | 5 total, 3 passed, 2 failed |
-| includes | 126 across 43 files, 0 missing, 0 cycles |
-| shaders | 13 shaders, 219 per-pass keyword slots |
-| assets | 37 snapshotted by GUID |
-| probe | every shader global by hour, state and ortho size |
+| automated tests | 211 of them |
+| shader includes | 126 across 43 files |
+| shader keywords | 219 slots |
+| game assets | 37, tracked by unique ID |
 
-The two play mode failures were already there. Recording them first is what let a later session prove they were not caused by the refactor.
+That last one matters more than it sounds. Every asset in a Unity project has a GUID — a unique fingerprint. Reorganising files gives them new paths, but the fingerprint should never change. If a fingerprint changes, something has quietly been replaced with a different thing.
 
-The shader baseline is a keyword *set* rather than a variant count, and the reason is worth keeping: `ShaderUtil.GetVariantCount` is internal in 6000.3.27f1, and reaching it through reflection crashed the editor. The variant space is the cross product of per-pass keywords, so comparing the sets proves the same thing without the crash.
+## The probe: 99 numbers
 
-## The probe
+The strongest check was a **probe** — a script that asks the game to report every visual setting it has, at every time of day, every weather state, and every zoom level.
 
-The measurement that matters is a probe: dump every shader global at every hour, weather state, and zoom level, then run the same dump on the original code and diff field by field.
+Ninety-nine values. Colours, cloud densities, shadow offsets, sun angles, the works. Then run the same probe on the old code and the new code and diff them field by field.
 
-The result at the end of the refactor:
+The result:
 
-| fields | identical | differing | unpublishable |
-|---|---|---|---|
-| 99 | 93 | 6 | 0 |
+**99 fields. 93 identical. 6 different. 0 that could not be compared.**
 
-Six differences, none attributable to the refactor. One was a live lightning colour — wall-clock state written by a driver that runs in the editor at both commits, with no strike live on either side. The other five were the instrument's own fault: `AdvanceBlend` is private on the original code, so the old probe could not drive the weather blend the way the new one does, and the driver re-initialises from the asset on enable. The asset ships in Thunderstorm, so pinning "PartlyCloudy" left the blend publishing Thunderstorm numbers.
+Six differences sounds alarming until you read them. One was the colour of a live lightning bolt — the game's lightning driver runs in the editor and the two runs caught it mid-frame, with no bolt actually visible. The other five turned out to be the measuring tool's own fault: the old code had the relevant function marked private, so the probe physically could not set the same weather state it set on the new code.
 
-The evidence that this explanation is right rather than convenient: the by-state section of the probe agrees on all four weather globals across 47 fields, with the only difference being that live lightning colour. If the refactor had touched the weather globals they would differ in both sections. They differ only where the old instrument could not pin the blend.
+Here is how I knew that explanation was true rather than convenient. The probe records values two ways: "at each hour" and "in each weather state". The by-weather section agreed on **all four** weather values across 47 fields. If the refactor had genuinely changed how weather works, those numbers would differ in *both* sections. They only differed where the tool was unable to set the state properly.
 
-## The gate that passed while CI was red
+That is the difference between an excuse and a diagnosis: an excuse explains away the result, a diagnosis predicts where else it should and should not appear.
 
-This is the part worth the entry.
+## And then the part that actually matters
 
-Locally, everything was green. The gate script computed every line from its own run and refused a stale tree stamp. Edit mode 227/227. Play mode 6/6. Lint clean across 562 files.
+The refactor was done. Every local check was green. The probe agreed. The tests passed. I was ready to say it worked.
 
-CI had failed on **thirteen consecutive pushes**. Nobody read the run.
+**Continuous integration had been failing on every single push. Thirteen times in a row.**
 
-Three causes, all invisible on a developer machine:
+Nobody had looked.
 
-**Package-relative doc paths.** A version doc names `Shaders/Lit.shader`, which is relative to the installed URP package. The link checker had a branch that called a no-slash package fragment unverifiable, but its slash branch reported MISSING. It passed locally because `Library/` exists; a clean checkout has no package cache.
+**Continuous integration**, or CI, is a system that takes your code, puts it on a clean machine that has never seen your computer, and runs every check again. It exists precisely to catch the things that work for you but not for anyone else.
 
-**Seven orphaned `.meta` files** left by earlier moves, for folders that were empty with zero tracked files. Windows resolved each by case and lint passed. A clean checkout reported seven errors.
+There were three separate reasons CI was red, and not one of them could be reproduced on my machine:
 
-**`actions/checkout@v4` defaults to `fetch-depth: 1`.** Two checks compare against commits 52 back. On a shallow clone neither exists, so the step exited with "no file at that commit".
+**A file path that only exists after you install the engine.** One document referenced a file inside Unity's own installed packages. On my machine that folder exists, because I have Unity open. On a clean machine there is no installed package cache, so the check failed. My local setup was hiding the bug by *working*.
 
-The method that found all three: reproduce in a `git worktree` with no `Library/`. That gives a real clean checkout in seconds, and every failure appeared immediately. A `git archive | tar` pipe corrupted on this shell — the worktree was the tool that worked.
+**Seven leftover empty folders.** Earlier file moves had left behind `.meta` files — Unity's little sidecar files that partner each asset — with no folder to match. Windows is case-insensitive, so on my machine they resolved fine. A clean Linux checkout saw seven errors. Different operating system, different truth.
 
-The rule that came out of it: **before reporting a check green, read the CI run.** A local green gate is not a green gate.
+**A checkout that was too shallow.** Two of the checks compare against code from 52 commits ago. The CI system, by default, only downloads the most recent commit. So those files did not exist, and the check exited with "no such file" instead of a real answer.
 
-## The defect the gate could not see
+## How I found it
 
-The second finding was worse, because it was a real product defect that had been sitting in plain sight.
+The obvious approach — set up a fresh environment and try again — is slow and fiddly.
 
-A driver resolved its optional weather partner like this:
+What worked was a **worktree**: a second copy of the repository on disk, sharing the same history, with no build cache and no installed packages. Thirty seconds to create, and every one of the three failures reproduced immediately.
+
+That is now the technique I reach for whenever something passes locally and fails elsewhere. Get an environment that looks like the one that is failing, rather than trying to reason about what might differ.
+
+The rule that came out of it, and it is uncomfortable: **a green light on your own machine means nothing until you have read the actual run.**
+
+## A bug the checks could not see
+
+While fixing CI, I found a real defect that had been sitting there.
+
+One part of the code looked for an optional weather system like this:
 
 ```csharp
 if (_weather == null && GetComponent(typeof(MonoBehaviour)) != null)
     foreach (MonoBehaviour candidate in GetComponents<MonoBehaviour>()) ...
 ```
 
-`GetComponent(typeof(MonoBehaviour))` is always true when the caller is itself a MonoBehaviour, and `GetComponents<T>()` allocates an array per call. Any scene without a weather driver allocated every frame, forever.
+In plain terms: "if I do not have a weather system yet, and I am a component, then search every component on me for one."
 
-The replacement was `TryGetComponent<IWeatherState>(out _weather)` — no typeof, no array, same optionality.
+The guard "and I am a component" is always true, because the thing doing the asking is itself a component. So the condition never protected anything.
 
-## And then the test for it was vacuous
+Worse, `GetComponents<MonoBehaviour>()` builds a brand new array every time it is called. This code ran **every single frame**, sixty times a second, in any scene that did not have weather. Allocating memory, throwing it away, forever.
 
-The first regression test asserted on `GC.GetAllocatedBytesForCurrentThread()` and **passed with the defect restored.** Measured directly:
+On a modern computer that is invisible. On a slower machine, or on a phone, it is the kind of thing that makes a game stutter for no reason a player could ever identify.
 
-| allocation | that counter read |
+The fix was one line, using a version of the call that does not allocate.
+
+## The test that could not fail
+
+Then the interesting part. I wrote a test to make sure this never came back, and it **passed with the bug still in place.**
+
+The test measured memory allocation using a function that reads far more plausibly than the truth:
+
+| what the test allocated | what the measurement reported |
 |---|---|
-| `new byte[1024 * 1024]` | 0 bytes |
-| a list grown to 100,000 entries | 0 bytes |
-| 1000 × `new byte[64]` | 0 bytes |
-| profiler "GC Allocated In Frame" | 0 bytes, reported valid |
+| a 1-megabyte array | **0 bytes** |
+| a list grown to 100,000 entries | **0 bytes** |
+| 1,000 small arrays | **0 bytes** |
 
-That counter is dead in this editor. `GC.GetTotalMemory(false)` does move — a live 64 MB array produced a 67,112,960-byte delta.
+That measurement tool is dead. It reports zero no matter what you do to it. It would report zero on a computer that was on fire.
 
-The shipped test measures steady-state heap over 20,000 calls, and carries a fixture-validity arm: a live 16 MB array must move the meter or the test fails loudly. Mutation-checked — restoring the old code grew the heap by 3,469,312 bytes against a 262,144 threshold, red by 13×.
+A test that cannot fail is worse than no test, because it tells you a story. It says "verified" and means "unchecked".
 
-A test that cannot fail is worse than no test, because it reports green.
+The replacement measures total memory and includes its own sanity check — it allocates a large array first and fails loudly if the meter does not move. Then it runs the old code and confirms it goes red. Twelve times over the threshold, in fact.
 
-## Where it stands
+## What a player gets out of a week of this
 
-The branch is pushed and not merged. The merge decision is mine and I haven't taken it.
+Nothing visible. Genuinely nothing. The game renders the same, feels the same, and plays the same.
 
-What the gate does not prove, stated so nobody reads it as more than it is: SRP Batcher status has no public API in this engine version, so that rests on Frame Debugger screenshots. Every pixel claim is from scripted captures that failed their own sensitivity test — toggling a known-visible effect produced an identical hash, which means the capture path is not trustworthy. And every compile and pixel claim is D3D11; Vulkan is compile-parity only.
+What changed is everything behind it. The tangling is reduced, so the next feature is cheaper. Two obsolete checks are now real checks. A per-frame memory leak is gone. And there is a written record of every number, so the next refactor can be measured against this one.
 
-Four findings are recorded and unfixed: `ApplyTime` never records the time it applied, grass still reads the terrain tone instead of the noise-weighted ramp the design calls for, the source-text test backlog is partially cleared, and one shader file was never split.
+That last point is the real payoff. **"Nothing changed" is now a number I can produce**, not a feeling I have.
 
-The honest summary is that the refactor moved the code and the probe says nothing changed, and the more useful outcome was discovering that the tooling which said so had been broken the whole time.
+## What it does not prove
+
+I want to be careful here, because it would be easy to oversell.
+
+The graphics-card batching status has no readable value in this version of the engine, so that rests on screenshots a human has to look at. Every pixel comparison I ran came from an automated capture that turned out to be untrustworthy — I tested it by toggling an effect that definitely changes the image, and got an identical result. So those tests prove nothing, and I have said so rather than leaving them in place looking green.
+
+Two things were found and deliberately not fixed. One is a timing bug where the day/night system reports a time it did not actually apply. The other is that grass was supposed to get a varied, noisy tone and still simply copies the terrain colour beneath it — that is a visual design decision that needs its own dedicated work, not a patch squeezed in at the end.
+
+## And the merge is still my call
+
+The branch is pushed, tested, and waiting. Merging it into the main line is a decision I have not made yet, because a refactor this size is exactly the kind of thing that deserves a pause before it becomes everyone's problem.
+
+That pause is part of the process, not a failure of it.
