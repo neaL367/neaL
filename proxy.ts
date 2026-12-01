@@ -29,10 +29,11 @@ export function proxy(request: NextRequest) {
   const published = publishedSlugSets[section];
 
   if (!published?.has(slug)) {
-    return new NextResponse('Not Found', {
-      status: 404,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-    });
+    // Rewrite to an unmatched URL so the app's own not-found page renders —
+    // the styled 404, inside the root layout, with the site's nav and fonts —
+    // while answering 404. Returning a body here would replace that page with
+    // plain text.
+    return NextResponse.rewrite(new URL('/not-found', request.url), { status: 404 });
   }
 
   return NextResponse.next();
