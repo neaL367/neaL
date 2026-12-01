@@ -116,6 +116,50 @@ export function ArticleSkeleton({ label }: { label: string }) {
   );
 }
 
+/**
+ * The Next `Metadata` both collections emit for a list page.
+ *
+ * `/writing` and `/devlog` differ only in title, description, URL, and alt text,
+ * so the four-block openGraph/twitter stanza was duplicated in both page files
+ * and would drift on the first edit to either. Generated here instead.
+ */
+export function sectionIndexMetadata({
+  section,
+  title,
+  description,
+  imageAlt,
+}: {
+  section: Section;
+  title: string;
+  description: string;
+  imageAlt: string;
+}): Metadata {
+  const url = `${baseUrl}/${section}`;
+  const ogTitle = `${title} | Neal367`;
+  const image = `${baseUrl}/opengraph-image.jpg`;
+
+  return {
+    title,
+    description,
+    openGraph: {
+      title: ogTitle,
+      description,
+      url,
+      siteName: 'Neal367',
+      locale: 'en_US',
+      type: 'website',
+      images: [{ url: image, width: 1200, height: 630, alt: imageAlt }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: ogTitle,
+      description,
+      creator: '@NL367',
+      images: [image],
+    },
+  };
+}
+
 /** The Next `Metadata` both collections emit for a post URL. */
 export function articleMetadata(metadata: PostMetadata, section: Section, slug: string): Metadata {
   const canonical = `${baseUrl}/${section}/${slug}`;
