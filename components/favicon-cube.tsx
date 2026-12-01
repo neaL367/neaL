@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { fitScale, ICON_SIZE, paintIsoCube, SPIN_RAD_PER_SEC } from '@/lib/iso-cube';
+import { resolveFps } from '@/lib/favicon-fps';
 
 /**
  * Animates the favicon with the same isometric cube the page draws.
@@ -29,15 +30,6 @@ import { fitScale, ICON_SIZE, paintIsoCube, SPIN_RAD_PER_SEC } from '@/lib/iso-c
  * leaves the static icons from `app/layout.tsx` untouched, so the tab still has
  * a cube in it.
  */
-
-/**
- * Frames per second for the favicon.
- *
- * Sits inside the 10-15fps band that browsers sustain, and slow enough that the
- * per-frame step stays ~2 degrees, which is what keeps a stepped rotation
- * reading as smooth rather than choppy.
- */
-const FPS = 12;
 
 /** Same resting angle as the page cube, so the two are not out of phase. */
 const RESTING_SPIN = Math.PI / 5;
@@ -98,7 +90,9 @@ export function FaviconCube() {
     document.head.appendChild(link);
 
     let timer = 0;
-    const interval = 1000 / FPS;
+    // Resolved once: re-reading the query string per frame would be a parse on
+    // every tick for a value that cannot change without a reload.
+    const interval = 1000 / resolveFps(window.location.search);
 
     const start = () => {
       if (timer !== 0) return;

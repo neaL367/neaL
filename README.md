@@ -102,3 +102,10 @@ Body starts here.
 - **The favicon is animated** by swapping a `<link rel="icon">` href for a PNG
   data URL each frame (`components/favicon-cube.tsx`), sharing the isometric
   cube renderer with the home page.
+  The default rate is 12fps because the tab strip is browser UI, not a page
+  surface: each swap costs a decode and repaint there, and the sustainable rate
+  is a property of the browser and machine rather than of this code. To find
+  the real number on a given machine, pass `?favicon-fps=<n>` — the applied
+  value is shown bottom-right, so you can raise it until the tab visibly
+  stutters. The page-side loop keeps up well past 60fps, so what you are
+  measuring is the browser, not us.

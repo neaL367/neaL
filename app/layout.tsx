@@ -4,6 +4,7 @@ import { baseUrl } from '@/app/sitemap';
 import type { Metadata, Viewport } from 'next';
 import LenisProvider from '@/components/lenis-provider';
 import { FaviconCube } from '@/components/favicon-cube';
+import { FaviconFpsReadout } from '@/components/favicon-fps-readout';
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -64,6 +65,7 @@ export default function RootLayout(props: LayoutProps<'/'>) {
     >
       <body className="font-sans antialiased">
         <FaviconCube />
+        <FaviconFpsReadout />
         <LenisProvider>
           <main className="w-full">{props.children}</main>
         </LenisProvider>
