@@ -10,7 +10,7 @@ import {
   type MDXModule,
   type PostListItem,
 } from '@/lib/post-collection';
-import { queryBySlug, queryPublished, querySearch } from '@/lib/post-queries';
+import { queryBySlug, queryPublished } from '@/lib/post-queries';
 
 export type { MDXModule, PostListItem };
 
@@ -52,10 +52,6 @@ export async function getPublishedPosts(): Promise<PostSummary[]> {
   return queryPublished(getEntries(), TAG);
 }
 
-export async function searchPosts(query: string): Promise<PostSummary[]> {
-  return querySearch(getEntries(), TAG, query);
-}
-
 export async function getPostBySlug(slug: string): Promise<PostSummary | null> {
   return queryBySlug(getEntries(), TAG, slug);
 }
@@ -76,13 +72,3 @@ export const getPostContent = cache(async function getPostContent(slug: string):
   };
 });
 
-export const getReadingInfo = cache(async function getReadingInfo() {
-  return null;
-});
-
-// ─── Aliases (backward compat) ───────────────────────────────────────────────
-
-export const getPostMetadata = getPostBySlug;
-export const getWritingPost = getPostContent;
-export const getWritingPostSummaries = getPublishedPosts;
-export const getPostReadingTime = getReadingInfo;

@@ -2,7 +2,7 @@ import 'server-only';
 
 import { cacheLife, cacheTag } from 'next/cache';
 import type { PostSummary } from '@/types/post';
-import { sortByPublishedAt, toSummaries, type PostEntry } from '@/lib/post-collection';
+import { toSummaries, type PostEntry } from '@/lib/post-collection';
 
 /**
  * Cached reads shared by every post collection.
@@ -43,28 +43,4 @@ export async function queryBySlug(
   if (!entry) return null;
 
   return { slug: entry.slug, metadata: entry.metadata };
-}
-
-export async function querySearch(
-  entries: PostEntry[],
-  tag: string,
-  query: string,
-): Promise<PostSummary[]> {
-  'use cache';
-  cacheLife('days');
-  cacheTag(tag);
-
-  const q = query.toLowerCase().trim();
-  if (!q) return toSummaries(entries);
-
-  const matches = entries.filter(({ metadata }) => {
-    return (
-      metadata.title.toLowerCase().includes(q) || metadata.summary.toLowerCase().includes(q)
-    );
-  });
-
-  return sortByPublishedAt(
-    matches.map(({ slug, metadata }) => ({ slug, metadata })),
-    (entry) => entry.metadata.publishedAt,
-  );
 }

@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import type { CSSProperties } from 'react';
 import { Link } from '@/components/link';
 import { Article, ArticleSkeleton, articleMetadata } from '@/components/article';
-import { getPostMetadata, getWritingPost, getWritingPostSummaries } from '@/app/writing/utils';
+import { getPostBySlug, getPostContent, getPublishedPosts } from '@/app/writing/utils';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 
@@ -10,7 +10,7 @@ const SECTION = 'writing' as const;
 const BACK_LABEL = 'Writing';
 
 export async function generateStaticParams() {
-  const posts = await getWritingPostSummaries();
+  const posts = await getPublishedPosts();
   return posts.filter((p) => p.metadata.publishedAt?.trim()).map((post) => ({ slug: post.slug }));
 }
 
@@ -18,7 +18,7 @@ export async function generateMetadata(props: PageProps<'/writing/[slug]'>): Pro
   const { slug } = await props.params;
   if (!slug) notFound();
 
-  const post = await getPostMetadata(slug);
+  const post = await getPostBySlug(slug);
   if (!post || !post.metadata.publishedAt?.trim()) notFound();
 
   return articleMetadata(post.metadata, SECTION, slug);
@@ -27,7 +27,7 @@ export async function generateMetadata(props: PageProps<'/writing/[slug]'>): Pro
 async function WritingArticle({ slug }: { slug: string }) {
   let post;
   try {
-    post = await getWritingPost(slug);
+    post = await getPostContent(slug);
   } catch {
     notFound();
   }

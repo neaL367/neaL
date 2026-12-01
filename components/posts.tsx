@@ -108,19 +108,6 @@ export function PostDate({
   );
 }
 
-export function Posts({ posts, section }: { posts: PostListItem[]; section?: PostSection }) {
-  return (
-    <PostList>
-      {posts.map((post) => (
-        <PostItem key={post.slug} post={post} section={section}>
-          <PostTitle />
-          <PostDate />
-        </PostItem>
-      ))}
-    </PostList>
-  );
-}
-
 export const Post = {
   List: PostList,
   Item: PostItem,
