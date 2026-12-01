@@ -1,3 +1,4 @@
+import { isCommitType } from '@/lib/commit';
 import type { Metadata, PostFrontmatter } from '@/types/metadata';
 import type { PostSummary } from '@/types/post';
 
@@ -60,8 +61,11 @@ export function toMetadata(frontmatter?: PostFrontmatter): Metadata {
     publishedAt: frontmatter?.publishedAt ?? '',
     author: frontmatter?.author ?? 'Neal367',
     // Empty strings become undefined so a badge renders on presence, not on
-    // truthiness of a stray whitespace value.
-    type: frontmatter?.type?.trim() || undefined,
+    // truthiness of a stray whitespace value. An unrecognised type is dropped
+    // here rather than in the badge: by the time it reaches the renderer the
+    // only remaining failure mode is silence, and a typo in frontmatter should
+    // not be able to produce a post that looks untagged.
+    type: isCommitType(frontmatter?.type?.trim()) ? frontmatter.type.trim() : undefined,
     scope: frontmatter?.scope?.trim() || undefined,
     formattedDate: formatDate(frontmatter?.publishedAt),
   };
